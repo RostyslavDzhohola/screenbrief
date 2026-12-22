@@ -32,7 +32,7 @@ final class OversizeWarningUITests: DeviceTestCase {
         app.buttons["copy"].tap()
         let copied = app.staticTexts["copied"]
         XCTAssertTrue(copied.waitForExistence(timeout: 3))
-        XCTAssertEqual(copied.label, "Copied. Paste it in your T3 Code thread. This video is too large to attach there: the Mac copies it from the phone on the same Wi-Fi.")
+        XCTAssertEqual(copied.label, "Copied the text. Paste it in your T3 Code thread. This video is too large to attach there: the Mac copies it from the phone on the same Wi-Fi.")
         app.swipeUp()
         shot("oversize-copied")
         #endif

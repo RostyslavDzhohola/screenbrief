@@ -7,6 +7,9 @@ struct RecordingDetailView: View {
     let id: String
     @State private var player: AVPlayer?
     @State private var copied = false
+    @State private var preparing = false
+    @State private var outgoing: Outgoing?
+    @State private var sendError: String?
     @State private var confirmDelete = false
 
     private var recording: Recording? { model.recordings.first { $0.id == id } }
@@ -40,15 +43,43 @@ struct RecordingDetailView: View {
                             .accessibilityIdentifier("retry-split")
                     }
 
+                    Button { send(r) } label: {
+                        Group {
+                            if preparing {
+                                HStack(spacing: 10) {
+                                    ProgressView()
+                                    Text(r.isTooLargeToAttach ? "Splitting…" : "Preparing…")
+                                }
+                            } else {
+                                Label("Send to T3 Code", systemImage: "paperplane.fill")
+                            }
+                        }
+                        .font(.title3.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(preparing)
+                    .accessibilityIdentifier("send")
+
+                    Text("Pick T3 Code in the sheet. A new thread opens with the text and the video in it.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+
+                    if let sendError {
+                        Text(sendError)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.red)
+                            .accessibilityIdentifier("send-error")
+                    }
+
                     Button {
                         model.copyBrief(r)
                         withAnimation { copied = true }
                     } label: {
-                        Label("Copy", systemImage: "doc.on.doc")
-                            .font(.title3.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 50)
+                        Label("Copy text", systemImage: "doc.on.doc")
+                            .frame(maxWidth: .infinity, minHeight: 36)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .accessibilityIdentifier("copy")
 
                     if copied {
@@ -79,12 +110,31 @@ struct RecordingDetailView: View {
             } message: {
                 Text("The copy in Photos stays.")
             }
+            .sheet(item: $outgoing, onDismiss: { model.files.emptyOutbox() }) { package in
+                ShareSheet(items: [package.text] + package.movies) { outgoing = nil }
+                    .presentationDetents([.medium, .large])
+                    .ignoresSafeArea()
+            }
             .onAppear {
                 if player == nil { player = AVPlayer(url: model.files.movie(r)) }
             }
             .onDisappear { player?.pause() }
         } else {
             Text("This recording was deleted.").foregroundStyle(.secondary)
+        }
+    }
+
+    private func send(_ r: Recording) {
+        player?.pause()
+        preparing = true
+        sendError = nil
+        Task {
+            do {
+                outgoing = try await model.prepareToSend(r.id)
+            } catch {
+                sendError = error.localizedDescription
+            }
+            preparing = false
         }
     }
 
@@ -123,4 +173,18 @@ struct RecordingDetailView: View {
             }
         }
     }
+}
+
+/// The system share sheet. SwiftUI's `ShareLink` takes items of one type; this takes text and files.
+private struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    let onFinish: () -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, _, _, _ in onFinish() }
+        return sheet
+    }
+
+    func updateUIViewController(_ sheet: UIActivityViewController, context: Context) {}
 }

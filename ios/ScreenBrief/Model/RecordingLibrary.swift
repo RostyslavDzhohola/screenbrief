@@ -13,6 +13,8 @@ struct RecordingFiles {
     /// caches, not in `recordings`: the Mac lists that folder and would take them for recordings.
     var parts: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Parts", isDirectory: true)
+    /// The files handed to the share sheet, for as long as it is up.
+    var outbox: URL { parts.deletingLastPathComponent().appendingPathComponent("Outbox", isDirectory: true) }
 
     static var standard: RecordingFiles {
         let fm = FileManager.default
@@ -98,6 +100,10 @@ struct RecordingFiles {
         try? FileManager.default.removeItem(at: parts)
     }
 
+    func emptyOutbox() {
+        try? FileManager.default.removeItem(at: outbox)
+    }
+
     func dismissed() -> Set<String> {
         (try? JSONDecoder().decode(Set<String>.self, from: Data(contentsOf: dismissedFile))) ?? []
     }
@@ -109,7 +115,7 @@ struct RecordingFiles {
 
 /// Finds recordings in the photo library: the ScreenBrief album, videos the extension saved
 /// (by file name, in case the album step failed), and recent recordings from iOS's own screen
-/// recorder.
+/// recorder. Any other video comes in only when the user picks it.
 enum PhotoSource {
     struct Candidate {
         var asset: PHAsset
@@ -140,6 +146,15 @@ enum PhotoSource {
             }
         }
         return found.values.sorted { ($0.asset.creationDate ?? .distantPast) > ($1.asset.creationDate ?? .distantPast) }
+    }
+
+    /// The video the user picked, whatever made it and however old it is.
+    static func candidate(localIdentifier: String) -> Candidate? {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil).firstObject else { return nil }
+        let name = fileName(of: asset)
+        let source = name.hasPrefix(RecordingAlbum.filePrefix) ? "screenbrief"
+            : asset.mediaSubtypes.contains(.videoScreenRecording) ? "screen-recorder" : "photos"
+        return Candidate(asset: asset, source: source, fileName: name)
     }
 
     /// The newest `limit` videos that are not parts of a split recording, with their file names.
