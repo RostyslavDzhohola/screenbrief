@@ -13,7 +13,7 @@ struct RecordingFiles {
     /// caches, not in `recordings`: the Mac lists that folder and would take them for recordings.
     var parts: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Parts", isDirectory: true)
-    /// The files handed to the share sheet, for as long as it is up.
+    /// The files handed to the share sheet, in a folder per send, for as long as it is up.
     var outbox: URL { parts.deletingLastPathComponent().appendingPathComponent("Outbox", isDirectory: true) }
 
     static var standard: RecordingFiles {

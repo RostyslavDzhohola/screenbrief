@@ -421,9 +421,12 @@ final class BriefTests: XCTestCase {
         XCTAssertEqual(sent.text, Brief.text(for: r))
         XCTAssertEqual(try names(in: files), ["20261111-224105.json", "20261111-224105.mov"])
 
-        // A second send starts over; once the sheet is closed only the app's own movie is left.
-        _ = try await model.prepareToSend(r.id)
-        files.emptyOutbox()
+        // A second send leaves the first one's files alone; the next launch clears both, and the
+        // app's own movie stays.
+        let again = try await model.prepareToSend(r.id)
+        XCTAssertNotEqual(again.directory, sent.directory)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(sent.movies.first).path))
+        model.loadSaved()
         XCTAssertFalse(FileManager.default.fileExists(atPath: files.outbox.path))
         XCTAssertEqual(try Data(contentsOf: files.movie(r)), Data([7, 7]))
     }
@@ -458,7 +461,7 @@ final class BriefTests: XCTestCase {
         } catch {
             XCTAssertTrue(error.localizedDescription.contains("makes 9 parts and T3 Code takes 8 at a time"), error.localizedDescription)
         }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: files.outbox.path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: files.outbox.path), [])
     }
 
     // MARK: Splits that fail, are deleted, or hang

@@ -9,6 +9,8 @@ struct RecordingDetailView: View {
     @State private var copied = false
     @State private var preparing = false
     @State private var outgoing: Outgoing?
+    /// The files of the open sheet; T3 Code reads them until it closes.
+    @State private var sentFrom: URL?
     @State private var sendError: String?
     @State private var confirmDelete = false
 
@@ -110,7 +112,9 @@ struct RecordingDetailView: View {
             } message: {
                 Text("The copy in Photos stays.")
             }
-            .sheet(item: $outgoing, onDismiss: { model.files.emptyOutbox() }) { package in
+            .sheet(item: $outgoing, onDismiss: {
+                if let sentFrom { try? FileManager.default.removeItem(at: sentFrom) }
+            }) { package in
                 ShareSheet(items: [package.text] + package.movies) { outgoing = nil }
                     .presentationDetents([.medium, .large])
                     .ignoresSafeArea()
@@ -130,7 +134,9 @@ struct RecordingDetailView: View {
         sendError = nil
         Task {
             do {
-                outgoing = try await model.prepareToSend(r.id)
+                let package = try await model.prepareToSend(r.id)
+                sentFrom = package.directory
+                outgoing = package
             } catch {
                 sendError = error.localizedDescription
             }
