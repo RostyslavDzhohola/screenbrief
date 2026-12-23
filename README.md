@@ -1,7 +1,7 @@
 # ScreenBrief
 
-Record your iPhone screen while you talk about what you want changed, tap **Copy**, and paste into your
-coding agent's thread. The agent fetches the video and reads it as a timeline: what you said, next to
+Record your iPhone screen while you talk about what you want changed, and send it to your coding agent's
+thread: the video and what you said, together. The agent fetches the video and reads it as a timeline: what you said, next to
 screenshots of what was on screen at that moment.
 
 It was built for [T3 Code](https://github.com/pingdotgg/t3code) threads, for one person's use. The
@@ -13,10 +13,14 @@ copied text is plain, so any agent that can run a command on the Mac can follow 
    (turn Microphone on the first time; iOS remembers it).
 2. Switch to the app you are testing. Use it and say what you want changed.
 3. Stop from the red status bar pill, or come back to ScreenBrief and tap the button again.
-4. Open the recording in ScreenBrief, check the transcript, tap **Copy**.
-5. Paste into the agent's thread. If the Mac cannot reach the phone (you are away from it), also attach
-   the video from Photos, album "ScreenBrief". A recording over 50 MB is attached as its parts; the app
-   says how many.
+4. Open the recording in ScreenBrief, check the transcript, tap **Send to T3 Code** and pick T3 Code in
+   the share sheet. A new thread opens with the text and the video in it; a recording over 50 MB goes as
+   parts that fit.
+5. For a thread you already have, tap **Copy text** and paste. If the Mac cannot reach the phone (you are
+   away from it), also attach the video from Photos, album "ScreenBrief", or all its parts; the app says
+   how many.
+
+**Choose from Photos** adds any other video in your library, however old, and treats it the same way.
 
 The agent runs `screenbrief pull <id>`, reads the `FEEDBACK.md` it prints, opens the frames, and makes
 the changes. If it cannot get the video it is told to wait for you rather than guess from the transcript.
@@ -57,7 +61,7 @@ flowchart LR
   microphone, also while other apps are in front, and writes one fragmented QuickTime movie
   (about 750 kbps, so about 5.6 MB a minute). When the broadcast stops it saves the movie to Photos.
   The app notices the new video, copies it into its own `Documents/Recordings/`, transcribes it on the
-  phone, and shows a list with playback, the transcript and a **Copy** button.
+  phone, and shows a list with playback, the transcript, **Send to T3 Code** and **Copy text**.
 - **The copied text** (`ios/ScreenBrief/Model/Brief.swift`) holds the recording id, the instruction
   `screenbrief pull <id>`, what to do when the video cannot be fetched, and the phone's transcript.
 - **Mac CLI** (`mac/`, Node, no dependencies beyond ffmpeg and whisper.cpp). `screenbrief pull` looks
@@ -84,9 +88,12 @@ runs in the background on the Mac unless you turn on the optional check with `sc
 
 - **About 8 minutes per file when you attach the video.** T3 Code attaches files up to 50 MB each.
   The app splits a longer recording into parts that fit (no re-encoding) and saves them to Photos next
-  to the original; you attach all the parts and `screenbrief pull` joins them. In the Photos picker the
+  to the original; **Send to T3 Code** attaches them for you (up to 8, the most T3 Code takes from the
+  share sheet), or you attach them all yourself, and `screenbrief pull` joins them. In the Photos picker the
   parts are the shorter videos right after the full one. When the Mac can reach the phone it copies the
   whole recording and the parts are not needed.
+- **Sending always starts a new thread.** T3 Code's share sheet entry does not offer existing ones, and
+  its composer does not take text and a video from one paste.
 - **Portrait.** The movie's orientation is fixed by its first frame. Turning the phone to landscape
   partway through leaves that stretch sideways.
 - **Touches are not recorded** unless the app you are testing has the overlay.

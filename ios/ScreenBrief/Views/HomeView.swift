@@ -1,10 +1,14 @@
+import PhotosUI
 import SwiftUI
 
 struct HomeView: View {
     @Environment(AppModel.self) private var model
+    @State private var path: [String] = []
+    @State private var picked: PhotosPickerItem?
+    @State private var adding = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 10) {
@@ -31,7 +35,22 @@ struct HomeView: View {
                     }
                 }
 
+                if let error = model.lastError {
+                    Section { Text(error).font(.footnote).foregroundStyle(.red) }
+                }
+
                 Section("Recordings") {
+                    PhotosPicker(selection: $picked, matching: .videos, photoLibrary: .shared()) {
+                        HStack {
+                            Label("Choose from Photos", systemImage: "photo.on.rectangle")
+                            if adding {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(adding || !model.canReadPhotos)
+                    .accessibilityIdentifier("choose-from-photos")
                     if model.recordings.isEmpty {
                         Text(model.importing.isEmpty ? "No recordings yet. They appear here when you stop recording." : "Copying a recording from Photos...")
                             .font(.subheadline)
@@ -41,10 +60,6 @@ struct HomeView: View {
                         NavigationLink(value: r.id) { RecordingRow(recording: r) }
                             .accessibilityIdentifier("recording-\(r.id)")
                     }
-                }
-
-                if let error = model.lastError {
-                    Section { Text(error).font(.footnote).foregroundStyle(.red) }
                 }
 
                 Section {
@@ -61,6 +76,15 @@ struct HomeView: View {
             .navigationTitle("ScreenBrief")
             .navigationDestination(for: String.self) { id in
                 RecordingDetailView(id: id)
+            }
+            .onChange(of: picked) { _, item in
+                guard let assetID = item?.itemIdentifier else { return }
+                picked = nil
+                adding = true
+                Task {
+                    if let id = await model.addFromPhotos(assetID) { path = [id] }
+                    adding = false
+                }
             }
             .refreshable { await model.refresh() }
             .task { await model.runCapturePolling() }

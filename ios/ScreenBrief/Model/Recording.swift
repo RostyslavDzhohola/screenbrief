@@ -47,7 +47,8 @@ struct Recording: Codable, Equatable, Identifiable, Hashable {
 
     /// The movie's file name inside `Documents/Recordings/`.
     var file: String
-    /// "screenbrief" (made with the ScreenBrief broadcast) or "screen-recorder" (iOS's own).
+    /// "screenbrief" (made with the ScreenBrief broadcast), "screen-recorder" (iOS's own) or
+    /// "photos" (any other video the user added from Photos).
     var source: String
     /// The Photos asset it was copied from.
     var assetId: String
@@ -126,7 +127,7 @@ enum AttachmentAdvice {
     static func detail(for r: Recording) -> String? {
         guard r.isTooLargeToAttach else { return nil }
         if let n = r.attachableParts {
-            return "Too large to attach in one file (\(Format.bytes(r.sizeBytes)); T3 Code's limit is \(limitText)). It is saved in Photos as \(n) parts: attach all \(n) with the pasted text."
+            return "Too large to attach in one file (\(Format.bytes(r.sizeBytes)); T3 Code's limit is \(limitText)). Send to T3 Code attaches it as \(n) parts. For a thread you already have, paste the text and attach all \(n) parts from Photos."
         }
         if r.isSplitting { return "Too large to attach in one file. Splitting it into parts…" }
         return "Too large to attach in T3 Code: this video is \(Format.bytes(r.sizeBytes)) and the limit is \(limitText). It will only transfer on the same Wi-Fi as your Mac (or plugged in), with the phone unlocked. Copy still works."
@@ -149,11 +150,11 @@ enum AttachmentAdvice {
     /// What the detail screen says after Copy.
     static func copied(for r: Recording) -> String {
         if let n = r.attachableParts {
-            return "Copied. Paste it in your T3 Code thread. Away from your Mac? Also attach all \(n) parts of this video from Photos."
+            return "Copied the text. Paste it in your T3 Code thread. Away from your Mac? Also attach all \(n) parts of this video from Photos."
         }
         return r.isTooLargeToAttach
-            ? "Copied. Paste it in your T3 Code thread. This video is too large to attach there: the Mac copies it from the phone on the same Wi-Fi."
-            : "Copied. Paste it in your T3 Code thread. Away from your Mac? Also attach this video there from Photos."
+            ? "Copied the text. Paste it in your T3 Code thread. This video is too large to attach there: the Mac copies it from the phone on the same Wi-Fi."
+            : "Copied the text. Paste it in your T3 Code thread. Away from your Mac? Also attach this video there from Photos."
     }
 
     /// The record control's title while recording. `fileBytes` is the movie's size so far, from

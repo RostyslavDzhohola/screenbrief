@@ -73,12 +73,12 @@ final class BriefTests: XCTestCase {
         XCTAssertNil(AttachmentAdvice.detail(for: small))
         XCTAssertNil(AttachmentAdvice.row(for: small))
         XCTAssertEqual(AttachmentAdvice.copied(for: small),
-                       "Copied. Paste it in your T3 Code thread. Away from your Mac? Also attach this video there from Photos.")
+                       "Copied the text. Paste it in your T3 Code thread. Away from your Mac? Also attach this video there from Photos.")
         XCTAssertEqual(AttachmentAdvice.detail(for: large),
                        "Too large to attach in T3 Code: this video is 61.3 MB and the limit is 50 MB. It will only transfer on the same Wi-Fi as your Mac (or plugged in), with the phone unlocked. Copy still works.")
         XCTAssertEqual(AttachmentAdvice.row(for: large), "Too large to attach in T3 Code")
         XCTAssertEqual(AttachmentAdvice.copied(for: large),
-                       "Copied. Paste it in your T3 Code thread. This video is too large to attach there: the Mac copies it from the phone on the same Wi-Fi.")
+                       "Copied the text. Paste it in your T3 Code thread. This video is too large to attach there: the Mac copies it from the phone on the same Wi-Fi.")
         XCTAssertEqual(AttachmentAdvice.minutesThatFit(), 8, "what the home screen promises")
     }
 
@@ -139,9 +139,9 @@ final class BriefTests: XCTestCase {
         let done = large(.done, parts: 3)
         XCTAssertEqual(AttachmentAdvice.row(for: done), "Attach as 3 parts")
         XCTAssertEqual(AttachmentAdvice.detail(for: done),
-                       "Too large to attach in one file (61.3 MB; T3 Code's limit is 50 MB). It is saved in Photos as 3 parts: attach all 3 with the pasted text.")
+                       "Too large to attach in one file (61.3 MB; T3 Code's limit is 50 MB). Send to T3 Code attaches it as 3 parts. For a thread you already have, paste the text and attach all 3 parts from Photos.")
         XCTAssertEqual(AttachmentAdvice.copied(for: done),
-                       "Copied. Paste it in your T3 Code thread. Away from your Mac? Also attach all 3 parts of this video from Photos.")
+                       "Copied the text. Paste it in your T3 Code thread. Away from your Mac? Also attach all 3 parts of this video from Photos.")
 
         for preparing in [large(.pending), large(.running)] {
             XCTAssertEqual(AttachmentAdvice.row(for: preparing), "Splitting into parts to attach…")
@@ -398,6 +398,70 @@ final class BriefTests: XCTestCase {
         XCTAssertEqual(asked.lines, ["20261111-224105.mov"], "only the too-large one, once")
         XCTAssertEqual(model.recordings.first { $0.id == r.id }?.partsNote, "The video was not split into parts.")
         XCTAssertNil(model.recordings.first { $0.id == small.id }?.partsStatus)
+    }
+
+    // MARK: Send to T3 Code
+
+    /// A recording that fits goes out whole, under the name it has in Photos, with the same text
+    /// Copy gives. The app's own movie stays where it is.
+    @MainActor
+    func testSendingARecordingThatFits() async throws {
+        let files = scratchFiles()
+        var r = pendingRecording("20261111-224105")
+        r.transcriptStatus = .done
+        r.transcript = [.init(t: 1, text: "ok")]
+        try Data([7, 7]).write(to: files.movie(r))
+        try files.save(r)
+        let model = AppModel(files: files, split: { _, _, _ in XCTFail("it fits"); return [] })
+        model.loadSaved()
+
+        let sent = try await model.prepareToSend(r.id)
+        XCTAssertEqual(sent.movies.map(\.lastPathComponent), ["ScreenBrief-20261111-224105.mov"])
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(sent.movies.first)), Data([7, 7]))
+        XCTAssertEqual(sent.text, Brief.text(for: r))
+        XCTAssertEqual(try names(in: files), ["20261111-224105.json", "20261111-224105.mov"])
+
+        // A second send leaves the first one's files alone; the next launch clears both, and the
+        // app's own movie stays.
+        let again = try await model.prepareToSend(r.id)
+        XCTAssertNotEqual(again.directory, sent.directory)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(sent.movies.first).path))
+        model.loadSaved()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: files.outbox.path))
+        XCTAssertEqual(try Data(contentsOf: files.movie(r)), Data([7, 7]))
+    }
+
+    /// One over the limit goes out as its parts, and the text says so, whatever state the copies
+    /// in Photos are in.
+    @MainActor
+    func testSendingARecordingOverTheLimitSendsItsParts() async throws {
+        let files = scratchFiles()
+        let r = try tooLargeOnDisk(files)
+        let model = AppModel(files: files, split: { _, id, directory in try Self.threeParts(id, directory) })
+        model.loadSaved()
+        XCTAssertNil(model.recordings.first?.attachableParts)
+
+        let sent = try await model.prepareToSend(r.id)
+        XCTAssertEqual(sent.movies.map(\.lastPathComponent), (1...3).map { "ScreenBrief-20261111-224105-part\($0)of3.mov" })
+        XCTAssertTrue(sent.movies.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        XCTAssertTrue(sent.text.contains("attached to this thread as 3 parts (ScreenBrief-20261111-224105-part1of3 to part3of3)"))
+        XCTAssertNil(model.recordings.first?.partsStatus, "sending is not saving to Photos")
+    }
+
+    /// T3 Code leaves the share sheet when there are more than eight videos, so say why instead.
+    @MainActor
+    func testSendingMorePartsThanT3CodeTakesIsRefused() async throws {
+        let files = scratchFiles()
+        let r = try tooLargeOnDisk(files)
+        let model = AppModel(files: files, split: { _, id, directory in try Self.parts(9, id, directory) })
+        model.loadSaved()
+        do {
+            _ = try await model.prepareToSend(r.id)
+            XCTFail("nine parts were sent")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("makes 9 parts and T3 Code takes 8 at a time"), error.localizedDescription)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: files.outbox.path), [])
     }
 
     // MARK: Splits that fail, are deleted, or hang

@@ -31,6 +31,36 @@ final class MovieSplitterTests: XCTestCase {
         FileManager.default.temporaryDirectory.appendingPathComponent("parts-\(UUID().uuidString)", isDirectory: true)
     }
 
+    /// A video from another recorder goes out with the title the Mac finds it by, and otherwise as
+    /// it was.
+    @MainActor
+    func testSendingAnotherRecordersVideoTitlesIt() async throws {
+        let movie = source("untitled.mp4", seconds: 3) { $0.title = nil; $0.fileType = .mp4 }
+        let root = scratch()
+        let files = RecordingFiles(documents: root.appendingPathComponent("Documents"), support: root.appendingPathComponent("Support"),
+                                   parts: root.appendingPathComponent("Caches/Parts"))
+        files.prepare()
+        let r = Recording(id: Self.id, startedAt: Date(), durationSec: 3, device: DeviceInfo.current, hasMicAudio: true,
+                          transcript: nil, file: "\(Self.id).mp4", source: "photos", assetId: "A", sizeBytes: 1,
+                          transcriptStatus: .done)
+        try FileManager.default.copyItem(at: movie, to: files.movie(r))
+        try files.save(r)
+        let model = AppModel(files: files)
+        model.loadSaved()
+
+        let sent = try await model.prepareToSend(r.id)
+        let url = try XCTUnwrap(sent.movies.first)
+        XCTAssertEqual(url.lastPathComponent, "ScreenBrief-\(Self.id).mov")
+        let (before, after) = (try await MovieInfo.load(movie), try await MovieInfo.load(url))
+        XCTAssertNil(before.title)
+        XCTAssertEqual(after.title, "ScreenBrief-\(Self.id)")
+        XCTAssertEqual(after.duration, before.duration, accuracy: 0.1)
+        for type in [AVMediaType.video, .audio] {
+            let (was, now) = (try await stored(movie, type), try await stored(url, type))
+            XCTAssertEqual(now.bytes, was.bytes, "\(type.rawValue) is copied, not encoded again")
+        }
+    }
+
     /// What a track holds, read as stored (nothing decoded).
     private struct Stored {
         var samples = 0

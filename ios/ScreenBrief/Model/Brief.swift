@@ -4,14 +4,16 @@ import Foundation
 /// through Universal Clipboard). The agent gets the video with `screenbrief pull <id>` (from the
 /// thread's attachments or from the phone) and must not start from the text alone.
 enum Brief {
-    static func text(for r: Recording, timeZone: TimeZone = .current) -> String {
+    /// `parts` is how many parts go along with the text, when they are made for this one send;
+    /// otherwise it is the number in Photos.
+    static func text(for r: Recording, parts: Int? = nil, timeZone: TimeZone = .current) -> String {
         var lines: [String] = []
         lines.append("Phone feedback recording \(r.id): \(Format.spokenLength(r.durationSec)), recorded \(Format.dateTime(r.startedAt, timeZone: timeZone)) on \(deviceName(r.device)).")
         lines.append("I recorded my iPhone screen while using my app and said what I want changed.")
         lines.append("")
         lines.append("Agent: get the video before doing anything else. On the Mac run:  screenbrief pull \(r.id)")
         let result = "prints the path of a FEEDBACK.md: what I said on a timeline next to screenshots of the screen at each moment. Read it, open the frames, then make the changes I describe."
-        if let n = r.attachableParts {
+        if let n = parts ?? r.attachableParts {
             lines.append("The video is \(Format.bytes(r.sizeBytes)), over T3 Code's \(AttachmentAdvice.limitText) attachment limit, so it is attached to this thread as \(n) parts (\(RecordingAlbum.partTitle(id: r.id, part: 1, of: n)) to part\(n)of\(n)). The command joins the parts (or copies the whole video from my iPhone when the phone is unlocked and on the same Wi-Fi as the Mac or plugged in) and \(result)")
             lines.append("If it cannot get the video, do not start on the changes and do not work from the transcript alone. Tell me what the command said is missing, ask me to attach all \(n) parts from Photos (album \"\(RecordingAlbum.title)\") to this thread, and wait. When I have attached them, run the command again.")
         } else if r.isTooLargeToAttach {

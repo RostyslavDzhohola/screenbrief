@@ -5,6 +5,18 @@ import Speech
 import SwiftUI
 import UIKit
 
+/// What the share sheet hands to T3 Code in one go: the brief, and the video or its parts.
+struct Outgoing: Identifiable {
+    let id = UUID()
+    var text: String
+    var movies: [URL]
+    /// Holds `movies`, and nothing of any other send: it is deleted when the sheet closes.
+    var directory: URL
+
+    /// T3 Code's share extension is offered for at most this many videos at a time.
+    static let maxMovies = 8
+}
+
 /// The app's state: recordings found in Photos are copied into `Documents/Recordings/` (where the
 /// Mac pulls them from), thumbnailed and transcribed on the phone, one at a time. One that is too
 /// large to attach is also split into parts that fit, saved to Photos.
@@ -15,6 +27,8 @@ final class AppModel {
     private(set) var speechStatus: SFSpeechRecognizerAuthorizationStatus = SFSpeechRecognizer.authorizationStatus()
     private(set) var diagnostics: BroadcastDiagnostics?
     private(set) var importing: Set<String> = []
+    /// The Photos assets being copied right now: a picked video may also be one `refresh` found.
+    private var importingAssets: Set<String> = []
     private(set) var lastError: String?
     /// The screen is being recorded or broadcast right now.
     private(set) var isCapturing = false
@@ -97,6 +111,7 @@ final class AppModel {
         files.removeLeftoverMarkImages()
         files.removeStalePartials()
         files.removeLeftoverParts()
+        files.emptyOutbox()
         recordings = files.loadAll()
     }
 
@@ -132,9 +147,34 @@ final class AppModel {
         }
     }
 
+    /// Adds a video the user picked in Photos, of any age and from any app, and returns its
+    /// recording's id. One that is already listed is not copied again.
+    func addFromPhotos(_ assetID: String) async -> String? {
+        lastError = nil
+        func listed() -> String? { recordings.first { $0.assetId == assetID }?.id }
+        if let id = listed() { return id }
+        guard let candidate = PhotoSource.candidate(localIdentifier: assetID) else {
+            // The picker shows the whole library even when the app may only read some of it.
+            lastError = photosStatus == .limited
+                ? "ScreenBrief can only read the photos you selected for it. Give it full access in Settings to add that video."
+                : "That video could not be read from Photos."
+            return nil
+        }
+        guard !RecordingAlbum.isPart(fileName: candidate.fileName) else {
+            lastError = "That video is one part of a longer recording. Pick the full one."
+            return nil
+        }
+        while importingAssets.contains(assetID) { try? await Task.sleep(nanoseconds: 100_000_000) }
+        if listed() == nil { await importRecording(candidate) }
+        return listed()
+    }
+
     private func importRecording(_ c: PhotoSource.Candidate) async {
+        let assetID = c.asset.localIdentifier
+        guard !recordings.contains(where: { $0.assetId == assetID }), importingAssets.insert(assetID).inserted else { return }
+        defer { importingAssets.remove(assetID) }
         let created = c.asset.creationDate ?? Date()
-        let taken = Set(recordings.map(\.id))
+        let taken = Set(recordings.map(\.id)).union(importing)
         let base = Self.recordingID(fileName: c.fileName, created: created)
         let id = RecordingID.unique(base, taken: taken)
         let ext = ["mov", "mp4", "m4v"].contains((c.fileName as NSString).pathExtension.lowercased())
@@ -346,6 +386,44 @@ final class AppModel {
     }
 
     // MARK: Actions
+
+    /// The brief and the video, ready for the share sheet: the pasteboard cannot carry both into
+    /// T3 Code (its composer takes the text and leaves the file), its share extension can. A
+    /// recording over the limit is split here and now, so this does not wait for Photos.
+    func prepareToSend(_ id: String) async throws -> Outgoing {
+        guard let r = recordings.first(where: { $0.id == id }) else { throw WriterError("This recording was deleted.") }
+        let movie = files.movie(r)
+        let directory = files.outbox.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        guard r.isTooLargeToAttach else {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let title = "\(RecordingAlbum.filePrefix)\(r.id)"
+            var named = directory.appendingPathComponent("\(title).mov")
+            if r.source == "screenbrief" {
+                // A second link to the same file, not a second copy.
+                named = directory.appendingPathComponent("\(RecordingAlbum.filePrefix)\(r.file)")
+                try FileManager.default.linkItem(at: movie, to: named)
+            } else {
+                // Made by another recorder, so it lacks the title the Mac knows it by.
+                try await MovieWriter.copy(movie, to: named, title: title)
+            }
+            return Outgoing(text: Brief.text(for: r), movies: [named], directory: directory)
+        }
+        let split = split
+        let parts: [MovieSplitter.Part]
+        do {
+            parts = try await Deadline.run(seconds: splitDeadline(r.durationSec), priority: .userInitiated) { try await split(movie, id, directory) }
+        } catch is Deadline.TimedOut {
+            throw WriterError(MovieSplitter.timedOutNote)
+        }
+        guard parts.count >= 2 else { throw WriterError("The video was not split into parts.") }
+        guard parts.count <= Outgoing.maxMovies else {
+            try? FileManager.default.removeItem(at: directory)
+            throw WriterError("This recording makes \(parts.count) parts and T3 Code takes \(Outgoing.maxMovies) at a time. Copy the text instead, and attach the parts from Photos.")
+        }
+        // Its transcript may have finished while it was being split.
+        let now = recordings.first { $0.id == id } ?? r
+        return Outgoing(text: Brief.text(for: now, parts: parts.count), movies: parts.map(\.url), directory: directory)
+    }
 
     func copyBrief(_ r: Recording) {
         UIPasteboard.general.string = Brief.text(for: r)

@@ -694,6 +694,20 @@ final class MovieWriter {
     }
 }
 
+extension MovieWriter {
+    /// Copies a movie as it is (nothing is re-encoded), with `title` written into it.
+    static func copy(_ movie: URL, to url: URL, title: String) async throws {
+        guard let export = AVAssetExportSession(asset: AVURLAsset(url: movie), presetName: AVAssetExportPresetPassthrough) else {
+            throw WriterError("The video could not be prepared.")
+        }
+        export.outputURL = url
+        export.outputFileType = .mov
+        export.metadata = titleMetadata(title, fileType: .mov)
+        await export.export()
+        guard export.status == .completed else { throw export.error ?? WriterError("The video could not be prepared.") }
+    }
+}
+
 struct WriterError: LocalizedError {
     let message: String
     init(_ message: String) { self.message = message }
